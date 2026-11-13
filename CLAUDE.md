@@ -38,11 +38,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `QC/` | 動画品質管理・アップロード許可証の発行（Editor納品後〜アップロード前の最終チェック） |
 | `Video_Producer/` | 実際のMP4生成（espeak-ng音声合成＋Pillow スライド描画＋MoviePy/FFmpeg合成）。`Skills/produce_video.py` を実行する |
 
+## チャンネル運営の鉄則（全動画必須）
+
+`Workspace/チャンネル運営の鉄則.md` に定義。①タイトルは流行りの型に乗せる ②コメントに全件しっかり返信 ③公開と同時に固定コメント ④投稿は毎回18:00（JST） ⑤公開直後90分の初速を監視し、不調なら予備サムネに差し替え。
+
 ## Workspace/ の使い方
 
 - **`Output/AgentOutput/`** — 各メンバーが作業中に生成した中間成果物（企画書、素材一覧、レポートなど）
 - **`Output/FinalOutput/`** — 完成・承認済みの最終成果物（完成動画情報、採用サムネイル、確定案件記録）
 - **`TicketManagement/`** — カンバン方式。チケットファイルをフォルダ間で移動してステータスを管理
+- **`Knowledge/`** — 社長が渡した参考動画のノート（文字起こし・要点・社内ルールへの反映先）。文字起こしのやり方は `Knowledge/文字起こし手順.md`
 
 ## チケット管理のルール
 
