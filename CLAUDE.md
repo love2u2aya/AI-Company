@@ -47,6 +47,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **`Output/AgentOutput/`** — 各メンバーが作業中に生成した中間成果物（企画書、素材一覧、レポートなど）
 - **`Output/FinalOutput/`** — 完成・承認済みの最終成果物（完成動画情報、採用サムネイル、確定案件記録）
 - **`TicketManagement/`** — カンバン方式。チケットファイルをフォルダ間で移動してステータスを管理
+- **`Knowledge/`** — 社長が渡した参考動画のノート（文字起こし・要点・社内ルールへの反映先）。文字起こしのやり方は `Knowledge/文字起こし手順.md`
 
 ## チケット管理のルール
 
