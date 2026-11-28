@@ -18,7 +18,43 @@
 - **名前だけ呼んでもOK**：「クロード」→「はい。」→ 次の発言を用件として受け付けます（6秒以内）。
 - **自分の声を拾わない**：Claude が考え中・話している間はマイク入力を無視します。
 
-## セットアップ（自分のPCで実行）
+## かんたん起動（おすすめ）
+
+### 初回だけ
+
+1. [Python 3.12](https://www.python.org/downloads/) を入れる（Windows はインストール画面で「Add python.exe to PATH」にチェック）
+2. このプロジェクトを PC に取り込む（`git clone` または GitHub の「Download ZIP」）
+3. API キーを PC に保存する（[Claude Console](https://platform.claude.com/) で発行。Claude.ai の Pro / Max 契約とは別の従量課金）
+
+Windows（PowerShell で1回実行し、開き直す）：
+
+```bash
+setx ANTHROPIC_API_KEY "sk-ant-..."
+```
+
+Mac（ターミナルで1回実行し、開き直す）：
+
+```bash
+echo 'export ANTHROPIC_API_KEY="sk-ant-..."' >> ~/.zshrc
+```
+
+### 毎回
+
+1. （使うなら）VOICEVOX を起動
+2. （Zoom のときだけ）Claude 用 Zoom で会議に入る（[ZOOM.md](ZOOM.md) の手順2）
+3. `Tools/claude_listener` フォルダの起動ファイルをダブルクリック
+
+| | 家で使う | Zoom で使う |
+|---|---|---|
+| Windows | `Claude起動.bat` | `Claude起動（Zoom）.bat` |
+| Mac | `Claude起動.command` | `Claude起動（Zoom）.command` |
+
+初回は Python 環境とライブラリを自動で準備します（数分）。`git pull` で更新してライブラリが増えたときも自動で入れ直します。終了はウィンドウで `Ctrl + C`。
+
+- 声や速さを固定したいときは、起動ファイルをメモ帳などで開き `EXTRA_ARGS=` の後ろにオプションを書きます（例：`--voice 8 --speed 1.2`）。
+- Mac で「開発元を確認できないため開けません」と出たら、ファイルを右クリック →「開く」を選んでください（ZIP で取り込んだ場合に出ることがあります）。
+
+## 手動セットアップ（コマンドで動かす場合）
 
 ```bash
 cd Tools/claude_listener
@@ -28,12 +64,10 @@ cd Tools/claude_listener
 python3 -m venv .venv && source .venv/bin/activate
 ```
 
-```bash
-pip install -r requirements.txt
-```
+（Windows では `py -m venv .venv` → `.venv\Scripts\activate`）
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...
+pip install -r requirements.txt
 ```
 
 ### 読み上げの声
@@ -115,3 +149,5 @@ python -m unittest test_core -v
 - `core.py` — 会話ログ、呼びかけ検出、プロンプト、文区切り（音声ライブラリ非依存）
 - `test_core.py` — `core.py` のテスト
 - `ZOOM.md` — Zoom ミーティングに参加させる手順（Mac / Windows）
+- `Claude起動*.bat` / `Claude起動*.command` — ダブルクリック用の起動ファイル（Windows / Mac）
+- `scripts/` — 起動ファイルの中身（環境の自動準備）
