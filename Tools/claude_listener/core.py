@@ -122,3 +122,33 @@ class SentenceChunker:
     def flush(self) -> list[str]:
         s, self.buf = self.buf.strip(), ""
         return [s] if s else []
+
+
+# ---------------------------------------------------------------- 音声デバイス
+# Zoom 連携用の仮想オーディオデバイス名（--zoom で使う）
+#   input : Zoom の「スピーカー」に設定する側を、こちらが録音する
+#   output: こちらが Claude の声を流し、Zoom の「マイク」に設定する側
+ZOOM_PRESETS = {
+    "darwin": {"input": "BlackHole 2ch", "output": "BlackHole 16ch"},
+    "win32": {"input": "CABLE Output", "output": "CABLE-A Input"},
+}
+
+
+def resolve_device(spec, devices: list[dict], kind: str):
+    """デバイス番号 or 名前の一部 から sounddevice のデバイス番号を返す。
+
+    kind は "input" か "output"。spec が None なら None（既定デバイス）を返す。
+    """
+    if spec is None or spec == "":
+        return None
+    if isinstance(spec, int) or str(spec).isdigit():
+        return int(spec)
+    key = "max_input_channels" if kind == "input" else "max_output_channels"
+    needle = str(spec).lower()
+    matches = [i for i, d in enumerate(devices) if needle in d["name"].lower() and d.get(key, 0) > 0]
+    if not matches:
+        names = [d["name"] for d in devices if d.get(key, 0) > 0]
+        raise ValueError(f"{kind} デバイス「{spec}」が見つかりません。候補: {names}")
+    # 完全一致を優先
+    exact = [i for i in matches if devices[i]["name"].lower() == needle]
+    return (exact or matches)[0]

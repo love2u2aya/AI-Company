@@ -25,8 +25,10 @@ from core import (
     SYSTEM_PROMPT,
     SentenceChunker,
     Transcript,
+    ZOOM_PRESETS,
     WakeDetector,
     build_user_message,
+    resolve_device,
 )
 
 SAMPLE_RATE = 16000
@@ -36,13 +38,20 @@ FRAME_LEN = SAMPLE_RATE * FRAME_MS // 1000
 
 # ---------------------------------------------------------------- 読み上げ (TTS)
 class Speaker:
-    """OS に応じた読み上げ。読み上げ中は is_speaking が立ち、マイク入力を無視する。"""
+    """OS に応じた読み上げ。読み上げ中は is_speaking が立ち、マイク入力を無視する。
 
-    def __init__(self, backend: str = "auto", voice: str | None = None):
+    output_device を指定すると、音声をいったん WAV に書き出してからそのデバイスで再生する
+    （Zoom 用の仮想オーディオに Claude の声を流すときに使う）。Mac / Windows / Linux 共通。
+    """
+
+    JA_VOICE_HINTS = ("japanese", "ja_jp", "ja-jp", "haruka", "ayumi", "ichiro", "sayaka", "nanami", "kyoko")
+
+    def __init__(self, backend: str = "auto", voice: str | None = None, output_device=None):
         self.is_speaking = threading.Event()
         self.q: queue.Queue[str | None] = queue.Queue()
         self.backend = self._pick(backend)
         self.voice = voice
+        self.output_device = output_device
         self._engine = None
         threading.Thread(target=self._worker, daemon=True).start()
 
@@ -66,19 +75,84 @@ class Speaker:
     def wait(self) -> None:
         self.q.join()
 
-    def _speak_now(self, text: str) -> None:
+    # --- pyttsx3（Windows の標準音声）: 日本語の声を自動で選ぶ
+    def _pyttsx3(self):
+        if self._engine is None:
+            import pyttsx3
+            self._engine = pyttsx3.init()
+            want = (self.voice or "").lower()
+            for v in self._engine.getProperty("voices"):
+                desc = f"{v.id} {v.name} {getattr(v, 'languages', '')}".lower()
+                if (want and want in desc) or (not want and any(h in desc for h in self.JA_VOICE_HINTS)):
+                    self._engine.setProperty("voice", v.id)
+                    break
+        return self._engine
+
+    def _speak_direct(self, text: str) -> None:
+        """既定のスピーカーで直接読み上げる。"""
         if self.backend == "say":
-            cmd = ["say"] + (["-v", self.voice] if self.voice else ["-v", "Kyoko"]) + [text]
-            subprocess.run(cmd, check=False)
+            subprocess.run(["say", "-v", self.voice or "Kyoko", text], check=False)
         elif self.backend == "espeak-ng":
             subprocess.run(["espeak-ng", "-v", self.voice or "ja", text], check=False,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif self.backend == "pyttsx3":
-            if self._engine is None:
-                import pyttsx3
-                self._engine = pyttsx3.init()
-            self._engine.say(text)
-            self._engine.runAndWait()
+            eng = self._pyttsx3()
+            eng.say(text)
+            eng.runAndWait()
+
+    def synthesize(self, text: str, path: str) -> bool:
+        """text を WAV ファイルに書き出す。"""
+        if self.backend == "say":
+            r = subprocess.run(["say", "-v", self.voice or "Kyoko", "-o", path,
+                                "--data-format=LEI16@22050", text], check=False)
+            return r.returncode == 0
+        if self.backend == "espeak-ng":
+            r = subprocess.run(["espeak-ng", "-v", self.voice or "ja", "-w", path, text], check=False,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return r.returncode == 0
+        if self.backend == "pyttsx3":
+            eng = self._pyttsx3()
+            eng.save_to_file(text, path)
+            eng.runAndWait()
+            return os.path.exists(path) and os.path.getsize(path) > 44
+        return False
+
+    def _play_on_device(self, text: str) -> None:
+        import tempfile
+        import wave
+
+        import numpy as np
+        import sounddevice as sd
+
+        fd, path = tempfile.mkstemp(suffix=".wav")
+        os.close(fd)
+        try:
+            if not self.synthesize(text, path):
+                return
+            with wave.open(path, "rb") as w:
+                sr, ch, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
+                raw = w.readframes(w.getnframes())
+            dtype = {1: np.int8, 2: np.int16, 4: np.int32}[width]
+            data = np.frombuffer(raw, dtype=dtype).astype(np.float32) / float(np.iinfo(dtype).max)
+            data = data.reshape(-1, ch).mean(axis=1)
+            # 仮想デバイスは 44.1k/48k しか受け付けないことが多いので、デバイスの標準レートに変換
+            dev_sr = int(sd.query_devices(self.output_device, "output")["default_samplerate"])
+            if dev_sr != sr and len(data) > 1:
+                n = int(len(data) * dev_sr / sr)
+                data = np.interp(np.linspace(0, len(data) - 1, n), np.arange(len(data)), data)
+            sd.play(data.astype(np.float32), dev_sr, device=self.output_device)
+            sd.wait()
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    def _speak_now(self, text: str) -> None:
+        if self.output_device is None:
+            self._speak_direct(text)
+        else:
+            self._play_on_device(text)
 
     def _worker(self) -> None:
         while True:
@@ -87,6 +161,8 @@ class Speaker:
                 if text:
                     self.is_speaking.set()
                     self._speak_now(text)
+            except Exception as e:  # 読み上げに失敗しても聞き取りは続ける
+                print(f"  ↳ 読み上げエラー: {type(e).__name__}: {e}", flush=True)
             finally:
                 if self.q.empty():
                     time.sleep(0.3)  # 残響を拾わないよう少し待つ
@@ -225,7 +301,7 @@ class Conversation:
 class MicTranscriber:
     """エネルギーベースの簡易VADで発話を区切り、faster-whisper で文字起こしする。"""
 
-    def __init__(self, conv: Conversation, speaker: Speaker, model_size: str, device: int | None,
+    def __init__(self, conv: Conversation, speaker: Speaker, model_size: str, device,
                  silence_ms: int, threshold: float | None, compute_type: str):
         import numpy as np
         import sounddevice as sd
@@ -317,7 +393,12 @@ def main() -> None:
                    help="Claude の発言後、この秒数は名前なしでも続けて話しかけられる（0で無効）")
     p.add_argument("--whisper-model", default="small", help="faster-whisper のモデル (tiny/base/small/medium/large-v3)")
     p.add_argument("--compute-type", default="int8", help="faster-whisper の compute_type")
-    p.add_argument("--device", type=int, default=None, help="入力デバイス番号（--list-devices で確認）")
+    p.add_argument("--device", default=None,
+                   help="入力デバイス（番号 or 名前の一部。--list-devices で確認）")
+    p.add_argument("--output-device", default=None,
+                   help="Claude の声を流す出力デバイス（番号 or 名前の一部）。未指定なら既定のスピーカー")
+    p.add_argument("--zoom", action="store_true",
+                   help="Zoom 連携モード。仮想オーディオ（Mac: BlackHole / Windows: VB-CABLE）を自動で選ぶ")
     p.add_argument("--list-devices", action="store_true")
     p.add_argument("--silence-ms", type=int, default=700, help="この長さの無音で発話の区切りとみなす")
     p.add_argument("--threshold", type=float, default=None, help="音量しきい値（未指定なら自動）")
@@ -331,7 +412,25 @@ def main() -> None:
         print(sd.query_devices())
         return
 
-    speaker = Speaker(a.tts, a.voice)
+    in_dev, out_dev = a.device, a.output_device
+    if a.zoom:
+        preset = ZOOM_PRESETS.get(sys.platform)
+        if not preset:
+            sys.exit("--zoom は Mac / Windows 用です。Linux では --device / --output-device を指定してください。")
+        in_dev, out_dev = in_dev or preset["input"], out_dev or preset["output"]
+    if in_dev is not None or out_dev is not None:
+        import sounddevice as sd
+        devs = list(sd.query_devices())
+        try:
+            in_dev = resolve_device(in_dev, devs, "input")
+            out_dev = resolve_device(out_dev, devs, "output")
+        except ValueError as e:
+            sys.exit(f"{e}\n仮想オーディオの導入手順は ZOOM.md を参照してください。")
+        for label, idx in (("入力", in_dev), ("出力", out_dev)):
+            if idx is not None:
+                print(f"{label}デバイス: [{idx}] {devs[idx]['name']}", flush=True)
+
+    speaker = Speaker(a.tts, a.voice, out_dev)
     responder = DryRunResponder() if a.dry_run else ClaudeResponder(a.model, a.effort, not a.no_fallbacks)
     conv = Conversation(
         responder, speaker,
@@ -350,7 +449,7 @@ def main() -> None:
                 conv.hear(body if body else line, name.strip() or "会話")
             speaker.wait()
         else:
-            MicTranscriber(conv, speaker, a.whisper_model, a.device, a.silence_ms,
+            MicTranscriber(conv, speaker, a.whisper_model, in_dev, a.silence_ms,
                            a.threshold, a.compute_type).run()
     except KeyboardInterrupt:
         print("\n終了します。")

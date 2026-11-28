@@ -36,7 +36,9 @@ pip install -r requirements.txt
 export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-読み上げは自動選択されます：macOS は `say`（Kyoko）、Linux は `espeak-ng`、Windows は `pip install pyttsx3`。
+読み上げは自動選択されます：macOS は `say`（Kyoko）、Linux は `espeak-ng`、Windows は `pip install pyttsx3`（日本語の声を自動で選びます）。
+
+Claude API の利用には [Claude Console](https://platform.claude.com/) で発行する API キーが必要です（Claude.ai の Pro / Max 契約とは別の従量課金）。
 
 ## 使い方
 
@@ -50,6 +52,12 @@ python listener.py
 
 ```bash
 python listener.py --text
+```
+
+Zoom ミーティングに参加者として入れる（Mac / Windows 共通。手順は [ZOOM.md](ZOOM.md)）：
+
+```bash
+python listener.py --zoom
 ```
 
 API を呼ばずに、Claude に送られるプロンプトだけ確認：
@@ -68,7 +76,9 @@ python listener.py --text --dry-run --tts none
 | `--effort` | 思考の深さ。テンポ重視は `low`、じっくり考えさせるなら `medium`/`high` | low |
 | `--model` | 使用モデル | `claude-opus-5-5` |
 | `--whisper-model` | 文字起こし精度（`base` 速い ↔ `medium`/`large-v3` 高精度） | small |
-| `--device` / `--list-devices` | マイクの選択 | 既定デバイス |
+| `--device` / `--list-devices` | マイクの選択（番号 or 名前の一部） | 既定デバイス |
+| `--output-device` | Claude の声を流すスピーカー（番号 or 名前の一部） | 既定スピーカー |
+| `--zoom` | Zoom 連携。仮想オーディオを自動選択（[ZOOM.md](ZOOM.md)） | オフ |
 | `--threshold` | 音量しきい値（反応しすぎ／しなさすぎの調整） | 自動 |
 | `--silence-ms` | 何ミリ秒黙ったら発話の区切りとみなすか | 700 |
 | `--log FILE` | 会話ログをファイルに追記保存 | なし |
@@ -90,3 +100,4 @@ python -m unittest test_core -v
 - `listener.py` — マイク入力・文字起こし・読み上げ・Claude 呼び出し（エントリポイント）
 - `core.py` — 会話ログ、呼びかけ検出、プロンプト、文区切り（音声ライブラリ非依存）
 - `test_core.py` — `core.py` のテスト
+- `ZOOM.md` — Zoom ミーティングに参加させる手順（Mac / Windows）

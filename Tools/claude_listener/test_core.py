@@ -1,6 +1,6 @@
 import unittest
 
-from core import SentenceChunker, Transcript, WakeDetector, build_user_message
+from core import SentenceChunker, Transcript, WakeDetector, build_user_message, resolve_device
 
 
 class WakeTest(unittest.TestCase):
@@ -44,6 +44,29 @@ class ChunkerTest(unittest.TestCase):
         self.assertEqual(out, ["カレーはどうでしょう。"])
         self.assertEqual(c.feed("でしたよね！また"), ["昨日は魚でしたよね！"])
         self.assertEqual(c.flush(), ["また"])
+
+
+class DeviceTest(unittest.TestCase):
+    DEVS = [
+        {"name": "MacBook Pro Microphone", "max_input_channels": 1, "max_output_channels": 0},
+        {"name": "BlackHole 2ch", "max_input_channels": 2, "max_output_channels": 2},
+        {"name": "BlackHole 16ch", "max_input_channels": 16, "max_output_channels": 16},
+        {"name": "MacBook Pro Speakers", "max_input_channels": 0, "max_output_channels": 2},
+    ]
+
+    def test_by_name_and_kind(self):
+        self.assertEqual(resolve_device("blackhole 16", self.DEVS, "output"), 2)
+        self.assertEqual(resolve_device("BlackHole 2ch", self.DEVS, "input"), 1)
+        self.assertEqual(resolve_device("macbook", self.DEVS, "output"), 3)
+        self.assertEqual(resolve_device("macbook", self.DEVS, "input"), 0)
+
+    def test_number_and_none(self):
+        self.assertEqual(resolve_device("3", self.DEVS, "output"), 3)
+        self.assertIsNone(resolve_device(None, self.DEVS, "input"))
+
+    def test_missing(self):
+        with self.assertRaises(ValueError):
+            resolve_device("CABLE", self.DEVS, "input")
 
 
 if __name__ == "__main__":
