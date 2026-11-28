@@ -1,0 +1,6 @@
+anthropic
+faster-whisper
+sounddevice
+numpy
+# Windows で読み上げる場合のみ
+# pyttsx3
