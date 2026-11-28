@@ -36,7 +36,7 @@ pip install -r requirements.txt
 export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-読み上げは自動選択されます：macOS は `say`（Kyoko）、Linux は `espeak-ng`、Windows は `pip install pyttsx3`（日本語の声を自動で選びます）。
+読み上げは自動選択されます：macOS は `say`（Kyoko）、Linux は `espeak-ng`、Windows は標準音声（requirements.txt で自動インストール、日本語の声を自動で選びます）。
 
 Claude API の利用には [Claude Console](https://platform.claude.com/) で発行する API キーが必要です（Claude.ai の Pro / Max 契約とは別の従量課金）。
 
