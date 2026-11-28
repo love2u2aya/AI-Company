@@ -1,0 +1,6 @@
+anthropic
+faster-whisper
+sounddevice
+numpy
+# Windows の読み上げ用（Windows のときだけ入る）
+pyttsx3; sys_platform == "win32"
