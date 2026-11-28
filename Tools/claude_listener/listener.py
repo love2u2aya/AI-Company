@@ -46,19 +46,31 @@ class Speaker:
 
     JA_VOICE_HINTS = ("japanese", "ja_jp", "ja-jp", "haruka", "ayumi", "ichiro", "sayaka", "nanami", "kyoko")
 
-    def __init__(self, backend: str = "auto", voice: str | None = None, output_device=None):
+    def __init__(self, backend: str = "auto", voice: str | None = None, output_device=None,
+                 voicevox_url: str = "http://127.0.0.1:50021", speed: float = 1.0):
         self.is_speaking = threading.Event()
         self.q: queue.Queue[str | None] = queue.Queue()
+        self.voicevox_url = voicevox_url.rstrip("/")
+        self.speed = speed
         self.backend = self._pick(backend)
         self.voice = voice
         self.output_device = output_device
         self._engine = None
         threading.Thread(target=self._worker, daemon=True).start()
 
-    @staticmethod
-    def _pick(backend: str) -> str:
+    def _voicevox_alive(self) -> bool:
+        import urllib.request
+        try:
+            with urllib.request.urlopen(f"{self.voicevox_url}/version", timeout=1.5):
+                return True
+        except Exception:
+            return False
+
+    def _pick(self, backend: str) -> str:
         if backend != "auto":
             return backend
+        if self._voicevox_alive():  # VOICEVOX / AivisSpeech が起動していれば最優先
+            return "voicevox"
         if sys.platform == "darwin" and shutil.which("say"):
             return "say"
         if shutil.which("espeak-ng"):
@@ -100,8 +112,29 @@ class Speaker:
             eng.say(text)
             eng.runAndWait()
 
+    def _voicevox(self, text: str, path: str) -> bool:
+        """VOICEVOX 互換エンジン（VOICEVOX / AivisSpeech など）の HTTP API で WAV を作る。"""
+        import json
+        import urllib.parse
+        import urllib.request
+
+        speaker = self.voice or "3"  # 3 = ずんだもん（ノーマル）。--voice で番号指定
+        qs = urllib.parse.urlencode({"text": text, "speaker": speaker})
+        req = urllib.request.Request(f"{self.voicevox_url}/audio_query?{qs}", method="POST")
+        with urllib.request.urlopen(req, timeout=30) as r:
+            query = json.loads(r.read())
+        query["speedScale"] = self.speed
+        req = urllib.request.Request(
+            f"{self.voicevox_url}/synthesis?speaker={urllib.parse.quote(str(speaker))}",
+            data=json.dumps(query).encode(), headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=60) as r, open(path, "wb") as f:
+            f.write(r.read())
+        return os.path.getsize(path) > 44
+
     def synthesize(self, text: str, path: str) -> bool:
         """text を WAV ファイルに書き出す。"""
+        if self.backend == "voicevox":
+            return self._voicevox(text, path)
         if self.backend == "say":
             r = subprocess.run(["say", "-v", self.voice or "Kyoko", "-o", path,
                                 "--data-format=LEI16@22050", text], check=False)
@@ -149,7 +182,7 @@ class Speaker:
                 pass
 
     def _speak_now(self, text: str) -> None:
-        if self.output_device is None:
+        if self.output_device is None and self.backend != "voicevox":
             self._speak_direct(text)
         else:
             self._play_on_device(text)
@@ -402,10 +435,28 @@ def main() -> None:
     p.add_argument("--list-devices", action="store_true")
     p.add_argument("--silence-ms", type=int, default=700, help="この長さの無音で発話の区切りとみなす")
     p.add_argument("--threshold", type=float, default=None, help="音量しきい値（未指定なら自動）")
-    p.add_argument("--tts", default="auto", choices=["auto", "say", "espeak-ng", "pyttsx3", "none"])
-    p.add_argument("--voice", default=None, help="TTS の声（macOS なら Kyoko など）")
+    p.add_argument("--tts", default="auto", choices=["auto", "voicevox", "say", "espeak-ng", "pyttsx3", "none"],
+                   help="読み上げ方式。auto なら VOICEVOX が起動していれば優先して使う")
+    p.add_argument("--voice", default=None,
+                   help="声。VOICEVOX ならキャラクター番号（--list-voices で確認）、macOS なら Kyoko など")
+    p.add_argument("--voicevox-url", default="http://127.0.0.1:50021",
+                   help="VOICEVOX 互換エンジンの URL（AivisSpeech なら http://127.0.0.1:10101）")
+    p.add_argument("--speed", type=float, default=1.0, help="読み上げ速度（VOICEVOX のみ。1.2 で少し速く）")
+    p.add_argument("--list-voices", action="store_true", help="VOICEVOX のキャラクターと番号を一覧表示")
     p.add_argument("--log", default=None, help="会話ログを追記保存するファイル")
     a = p.parse_args()
+
+    if a.list_voices:
+        import json
+        import urllib.request
+        try:
+            with urllib.request.urlopen(f"{a.voicevox_url.rstrip('/')}/speakers", timeout=5) as r:
+                for sp in json.loads(r.read()):
+                    styles = "、".join(f"{st['name']}={st['id']}" for st in sp["styles"])
+                    print(f"{sp['name']}: {styles}")
+        except Exception as e:
+            sys.exit(f"VOICEVOX に接続できません（{a.voicevox_url}）: {e}\nVOICEVOX アプリを起動してください。")
+        return
 
     if a.list_devices:
         import sounddevice as sd
@@ -430,7 +481,7 @@ def main() -> None:
             if idx is not None:
                 print(f"{label}デバイス: [{idx}] {devs[idx]['name']}", flush=True)
 
-    speaker = Speaker(a.tts, a.voice, out_dev)
+    speaker = Speaker(a.tts, a.voice, out_dev, a.voicevox_url, a.speed)
     responder = DryRunResponder() if a.dry_run else ClaudeResponder(a.model, a.effort, not a.no_fallbacks)
     conv = Conversation(
         responder, speaker,
