@@ -44,6 +44,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **`Output/FinalOutput/`** — 完成・承認済みの最終成果物（完成動画情報、採用サムネイル、確定案件記録）
 - **`TicketManagement/`** — カンバン方式。チケットファイルをフォルダ間で移動してステータスを管理
 
+## integrations/ — 外部サービス連携
+
+- **`integrations/line_secretary/`** — LINEグループ ⇄ 秘書（Claude）の受信サーバー（Vercel）。社長がLINEで「秘書、〇〇」と送ると返事する。手順は同フォルダの `README.md`、秘書側の振る舞いは `Organization/秘書/Skills/line_connection.md`
+
 ## チケット管理のルール
 
 ファイル名: `TICKET-XXX_タイトル.md`
